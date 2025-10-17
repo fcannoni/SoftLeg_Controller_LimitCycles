@@ -1,0 +1,21 @@
+# config.yaml
+## real robot 
+limitcycle_controller:
+  ros__parameters:
+    joint_state_topic: "/state_broadcaster/joint_states"
+    joint_target_pos_topic: "/joint_controller/command"
+    rate: 500.00 # Hz # this is computed from the config.yaml from isaac
+    simulation: False
+    #the followings are new
+    #use_sim_time: False
+    h_jump: 0.05
+    h_landing: 0.3
+    dx_landing: 0.05
+    link_length: 0.19
+    mu: 1.  #inizialmente lo mettevo a 0.5, ma era lento e i riferimenti poco distanti da conf. corrente
+    CI_dichiarate: True  # se true parto da le due sotto, altrimenti da dove e' gambetta in quel momento
+    T_homing: 20.0
+    dx_homing: 0.0
+    h_homing: 0.25
+    T_init: 0.0  #after reaching the homig height I go to the init height to then start the controller with a bit of energy
+    h_init: 0.15
