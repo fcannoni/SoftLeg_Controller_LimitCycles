@@ -11,6 +11,7 @@ from std_msgs.msg import Float64MultiArray, MultiArrayDimension
 from .utils.cycle_reference import Cycle_Reference   # AAGIUNTO questo e' mio controllore
 from .utils.kinematic_functions import Reference_Flight   # AAGIUNTO questo e' mio controllore
 from .utils import kinematic_functions as KF
+from scipy.io import loadmat, savemat
 
 #altri due import per leggere i csv
 import csv
@@ -26,15 +27,24 @@ joint_pos  ---> | LimitCycle controller | ---> joint_target_pos --> PD contr
 """
 
 class LimitCycleController(Node):
-    def __init__(self, q_des, q_dot_des):
+    def __init__(self, cycle, Ts, njumps):
         super().__init__('limitcycle_controller')
         self.time_init = time.time()
-        self.q_des = q_des
-        self.q_dot_des = q_dot_des
-        self.q_init=self.q_des[0]
-        self.q_dot_init=self.q_dot_des[0]
-        
-        
+        self.cycle = cycle
+        self.Ts = Ts
+        self.rate     = 1/self.Ts
+        self.q_init=self.cycle[0,1:3].tolist()  #initial position from cycle
+        self.q_dot_init=self.cycle[0,4:6].tolist()
+
+        #here the references to follow are prepared:
+        self.q_des = self.cycle[:,1:3].tolist()
+        self.q_dot_des = self.cycle[:,4:6].tolist()
+
+        for i in range(njumps-1):  #aggiungo altri cicli per fare piu' salti
+            self.q_des += self.cycle[:,1:3].tolist()
+            self.q_dot_des += self.cycle[:,4:6].tolist()
+
+
         ###### prendiamo parametri necessari:
         self.declare_parameter('joint_state_topic', "/joint_states")  #qui leggo gli stati
         self.declare_parameter('joint_target_pos_topic', "/PD_control/command")  #qui pubblico gli stati desiderati
@@ -54,10 +64,11 @@ class LimitCycleController(Node):
         self.declare_parameter('T_homing', 3.0)  #link length ... perhaps it is 0.19, to check
         self.declare_parameter('T_init', 0.3)  #link length ... perhaps it is 0.19, to check
         self.declare_parameter('sim_fake_control', False)    #qui c'e' anche da modificare l'urdf coerenemente !
+        self.declare_parameter('Fixed_Cart', False)  # if I want to debug the controller with cart fixed
+        self.Fixed_Cart = self.get_parameter('Fixed_Cart').get_parameter_value().bool_value
         self.joint_state_topic   = self.get_parameter('joint_state_topic').get_parameter_value().string_value
         self.joint_target_pos_topic   = self.get_parameter('joint_target_pos_topic').get_parameter_value().string_value
         self.cmd_height_topic    = self.get_parameter('cmd_height_topic').get_parameter_value().string_value
-        self.rate     = self.get_parameter('rate').get_parameter_value().double_value
         self.simulation     = self.get_parameter('simulation').get_parameter_value().bool_value
         #self.use_sim_time     = self.get_parameter('use_sim_time').get_parameter_value().bool_value
         self.h_jump     = self.get_parameter('h_jump').get_parameter_value().double_value
@@ -78,11 +89,9 @@ class LimitCycleController(Node):
         rclpy.logging.get_logger('rclpy.node').info(f"l= {self.link_length} e h_jump={self.h_jump} meters")
         
         
-        #define derived parameters:
-        self.Ts=1/self.rate  #neede to genetrate the reference (predicting using a desiderd model)
         self.joint_kp = np.array([   #  variare in base all'atterragio o alla partenza ... VEDI POI (c'e funzione dentro a kin functions)... e serve solo su robot reale
             1.0,
-            1.0])
+            1.])
         self.joint_kd = np.array([
             1.0,
             1.0])
@@ -102,8 +111,6 @@ class LimitCycleController(Node):
             self.joint_sub  = self.create_subscription(JointsStates, self.joint_state_topic, self.joint_state_callback, 1)
         
         
-        
-
 
         # Initialize buffers as dicts, so it's independent of the order of the joints
         self.njoint = 3  
@@ -112,6 +119,12 @@ class LimitCycleController(Node):
             'softleg_1_hip_joint',  
             'softleg_1_knee_joint'
         )
+        if self.Fixed_Cart:
+            self.njoint = 2  
+            self.joint_names = (  
+            'softleg_1_hip_joint',  
+            'softleg_1_knee_joint'
+            )
         self.joint_pos = {self.joint_names[i]:0.0 for i in range(self.njoint)}
         self.joint_vel = {self.joint_names[i]:0.0 for i in range(self.njoint)}
    
@@ -145,6 +158,8 @@ class LimitCycleController(Node):
         Callback function for generating the reference.
         """
         
+        rclpy.logging.get_logger('rclpy.node').info('ci sono') 
+        
         
         
         #calcolo stato in PRR
@@ -153,7 +168,7 @@ class LimitCycleController(Node):
             current_state[2*i] = self.joint_pos[self.joint_names[i]]
             current_state[2*i+1] = self.joint_vel[self.joint_names[i]]
         #l'angolo dell'hip ha offset di pi/rispetto a DH
-        current_state[2]=current_state[2] + np.pi/2  #il resto dovrebbe essere uguale
+        #current_state[2]=current_state[2] + np.pi/2  #I don't need the offset anymore, since I already put it in the references
     
     
         #per stampare alteza
@@ -167,9 +182,11 @@ class LimitCycleController(Node):
         if self.simulation:
             joint_msg = JointState()
         joint_msg.header.stamp = rclpy.clock.Clock().now().to_msg()  # est clock
+        
         joint_msg.name = self.joint_names[1:]  #uso stesso ordine, ma solo ultimi due... prismatico non si controlla
         #rclpy.logging.get_logger('rclpy.node').info(f"NOMI USATI: {joint_msg.name}")
-        
+        if self.Fixed_Cart: #in this case both joints are actuated
+            joint_msg.name = self.joint_names  #uso stesso ordine, ma solo ultimi due... prismatico non si controlla
         
         
 
@@ -179,14 +196,18 @@ class LimitCycleController(Node):
             
             dur = rclpy.clock.Clock().now() - self.startup_time
             t = dur.nanoseconds * 1e-9            # seconds as float
-            scale = t / (self.T_homing / 2)
+            scale = t / (self.T_homing / 4)
+            
+            scale=1 #DEBUGGING
 
-            joint_msg.position  = [  (self.q_init[0] - np.pi/2) * scale,    self.q_init[1]* scale  ]
+            joint_msg.position = [self.q_init[0]  + np.pi/4 , self.q_init[1] - np.pi/4] #now I am debugging !
+            joint_msg.velocity  = [0.0, 0.0]  # Zero velocity during homing
 
         elif rclpy.clock.Clock().now() < (self.startup_time + rclpy.duration.Duration(seconds=self.T_homing)):  # qui imponiamo le C.I. da analizzare?
             rclpy.logging.get_logger('rclpy.node').info('Moving to initial conditions...') 
                 
-            joint_msg.position = [self.q_init[0] - np.pi/2, self.q_init[1]]   # in questo caso mi metto in posizione di partenza...e c'e' pi/2 di offset
+            joint_msg.position = [self.q_init[0] , self.q_init[1]]   # in questo caso mi metto in posizione di partenza...e c'e' pi/2 di offset
+            joint_msg.velocity = [0.0, 0.0]  # Zero velocity during initialization
              
                 
         else:    #quindi questo per generare l'effettivo riferimento
@@ -195,31 +216,30 @@ class LimitCycleController(Node):
 
             #prendo primo riferimento e poi lo tolgo dalla lista
             q_des_i = self.q_des.pop(0)  
-           # joint_msg.position = [q_des_i[0], q_des_i[1]]  
-            joint_msg.position = [q_des_i[0] - np.pi/2, q_des_i[1]]  
-
-            #quanto segue lo commento perche ora uso controllo lore
+            q_dot_des_i = self.q_dot_des.pop(0)  # Now also get velocity reference
             
+            # Set both position and velocity references
+            joint_msg.position = [q_des_i[0] , q_des_i[1]]  
+            joint_msg.velocity = [q_dot_des_i[0], q_dot_des_i[1]]   # Publish velocity references!
             
-            ''' 
-            #joint_msg.position = [q_des_i[0] - np.pi/2, q_des_i[1]]  
-            #q_dot_des_i = self.q_dot_des.pop(0)
-            #joint_msg.velocity = q_dot_des_i   # lo tolgo perche pubblico riferimenti lore
-            #qui stampo, per plot, stato EE desiderato
-            q_des_RR, q_dot_des_RR=KF.PRR2RR(q_des_i, q_dot_des_i,self.link_length) 
-            xi_des, xi_dot_des=KF.KinDir_RR(q_des_RR, q_dot_des_RR,self.link_length)
+            # Compute and publish end-effector height reference for visualization
+            q_des_RR, q_dot_des_RR = KF.PRR2RR(q_des_i, q_dot_des_i, self.link_length) 
+            xi_des, xi_dot_des = KF.KinDir_RR(q_des_RR, q_dot_des_RR, self.link_length)
             
-            height_ref.position = [float(xi_des)] 
-            height_ref.velocity = [float(xi_dot_des)]
+            #height_ref.position = [float(xi_des)] 
+            #height_ref.velocity = [float(xi_dot_des)]
         
-            self.joint_target_xi_pub.publish(height_ref)  #solo se nodo e' attivo satmpo il riferimetno
-        '''
+            #self.joint_target_xi_pub.publish(height_ref)  # Publish height reference for plotting
             
         if not self.simulation:  #mando anche i guadagni del PD, ma solo se sono sul robot reale
             joint_msg.kp_scale = self.joint_kp.tolist()
             joint_msg.kd_scale = self.joint_kd.tolist()
             
-        joint_msg.effort = np.zeros(self.njoint-1).tolist()  #that's always to 0
+        # Initialize effort array properly for both Fixed_Cart cases
+        if self.Fixed_Cart:
+            joint_msg.effort = np.zeros(self.njoint).tolist()  # For Fixed_Cart, all joints are controlled
+        else:
+            joint_msg.effort = np.zeros(self.njoint-1).tolist()  # For floating cart, only hip/knee controlled
         
         self.joint_target_pos_pub.publish(joint_msg)
         
@@ -260,11 +280,12 @@ class LimitCycleController(Node):
         
         if rclpy.clock.Clock().now() < (self.startup_time + rclpy.duration.Duration(seconds=self.T_homing/2)):
             #qui traiettoria lineare per arrivare in homing da [0,0]
-            rclpy.logging.get_logger('rclpy.node').info('LInear trajectory to q_init...') 
+            rclpy.logging.get_logger('rclpy.node').info('LInear trajectory to q_init...')  
             
             dur = rclpy.clock.Clock().now() - self.startup_time
             t = dur.nanoseconds * 1e-9           # seconds as float
             scale = t / (self.T_homing / 2)
+            scale =1
 
             joint_msg.data = [  (self.q_init[0] - np.pi/2) * scale ,    self.q_init[1]* scale  ]
 
@@ -302,38 +323,21 @@ def main(args=None):
     import os
 
     base_path = os.path.dirname(__file__)           # cartella dove si trova lo script
-    file_path = os.path.join(base_path, 'utils', 'q_PRR_interp_hi025mu1f500hj005hl03dxi008dxl003_filtered.csv')
-    file_path_dot = os.path.join(base_path, 'utils', 'q_dot_PRR_interp_hi025mu1f500hj005hl03dxi008dxl003_filtered.csv')
-    #il seguete di lore comanda solo in posizione:
-    #file_path = os.path.join(base_path, 'utils', 'LoreReferences.csv')
-    #file_path = os.path.join(base_path, 'utils', 'q_PRR_interp_hi01mu05f350hj02hl03dxi005dxl005_filtered.csv')
-    #file_path_dot = os.path.join(base_path, 'utils', 'q_dot_PRR_interp_hi01mu05f350hj02hl03dxi005dxl005_filtered.csv')
-
     
-        #qui carico i csv:
-        # --- Lettura di q_PRR.csv ---
-    q_PRR_list = []
-    with open(file_path , newline='') as f_prr:  #parametri dell'esperimento sono i valori nel nome del csv
-        reader_prr = csv.reader(f_prr)
-        headers = next(reader_prr)  # salta l’intestazione
-        for row in reader_prr:
-            # row è [q1, q2]
-            q1, q2 = row
-            q_PRR_list.append([float(q1), float(q2)])
-
-    # --- Lettura di q_dot_PRR.csv ---
-    q_dot_PRR_list = []
-    with open(file_path_dot , newline='') as f_dprr:
-        reader_dprr = csv.reader(f_dprr)
-        headers = next(reader_dprr)  # salta l’intestazione
-        for row in reader_dprr:
-            # row è [qdot1, qdot2]
-            dq1, dq2 = row
-            q_dot_PRR_list.append([float(dq1), float(dq2)])
+    file_path = os.path.join(base_path, 'utils', 'CicloLimite1.mat')
     
+    loaded_data = loadmat(file_path)
+    Ts=loaded_data['Ts']
+    loaded_cycle = loaded_data['cycle']  # this is the cycle in the entire state space
+
+    # Convert numpy array to list
+    loaded_cycle_list = loaded_cycle.tolist()
+    
+    njumps=50  #how many jumps to do... posso anche metterlo come argomento a riga di comando se voglio
+
     #qui il resto normalerrimo
     rclpy.init(args=args)
-    controller = LimitCycleController(q_PRR_list,q_dot_PRR_list)  #cambia questa inizializzazione e via
+    controller = LimitCycleController(loaded_cycle, Ts, njumps)  #cambia questa inizializzazione e via
     rclpy.spin(controller)
     controller.destroy_node()
     rclpy.shutdown()

@@ -27,7 +27,7 @@ def PRR2RR(q,q_dot,l):   #prendo q di giunto e li riporto a RR equivalente che h
     dx=float(l*(np.sin(q[0]+q[1]) + np.sin(q[0])))
     h=float(l*(np.cos(q[0]+q[1]) + np.cos(q[0]))  )
     
-    phi=np.atan2(dx,h)
+    phi=np.arctan2(dx,h)
     
     #config conversion ... see my paper
     qs=np.copy(q)
@@ -54,7 +54,7 @@ def RR2PRR(qs,qs_dot,l):   #prendo q di giunto e li riporto a RR equivalente che
     h=float(l*(np.sin(qs[0]+qs[1]) + np.sin(qs[0])))
     dx=float(-l*(np.cos(qs[0]+qs[1]) + np.cos(qs[0]))  ) 
     
-    phi=np.atan2(dx,h)
+    phi=np.arctan2(dx,h)
     
     #config conversion ... se my paper
     q=np.copy(qs)
@@ -125,13 +125,13 @@ def KinInv_RR(h,h_dot,dx,l):  #given the RR joint vel return the floating base v
     d=math.sqrt(h**2 + dx**2)
     D=(d**2 -2*l**2)/(2*l**2)  #dato che d al massimo e' 2l, D<1 sempre ... e scelgo braccio destro
     
-    qs[1]=np.atan2(math.sqrt(1-D**2),D)  #sarebbe q3 nel quaderno
+    qs[1]=np.arctan2(math.sqrt(1-D**2),D)  #sarebbe q3 nel quaderno
     
     '''   #chat dice questa ma non funge comunquemente
     S_q0=( l*h + l*h*np.cos(qs[1]) - l*dx*np.sin(qs[1]) ) / ( 2*l**2 + 2*l**2*np.cos(qs[1]) )
     C_q0= ( l*dx + l*dx*np.cos(qs[1]) - l*h*np.sin(qs[1]) ) / ( 2*l**2 + 2*l**2*np.cos(qs[1]) )
     
-    qs[0]=np.atan2(S_q0,C_q0)  #sarebbe q2 nel quaderno
+    qs[0]=np.arctan2(S_q0,C_q0)  #sarebbe q2 nel quaderno
     '''
     #qs[1]=np.pi/2  # TOGLIERE E' DEBUG
     

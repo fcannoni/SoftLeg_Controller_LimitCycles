@@ -21,6 +21,13 @@ def generate_launch_description():
         executable = 'limitcycle_controller',
         parameters = [params]
     )
+    
+    node_height=Node(
+        package = 'rlg_quad_controller',
+        name = 'tf_ball_pseudo_listener',
+        executable = 'tf_ball_pseudo_listener'
+    )
 
     ld.add_action(node)
+    ld.add_action(node_height)
     return ld

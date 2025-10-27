@@ -1,7 +1,7 @@
 
 from scipy.integrate import solve_ivp
 import numpy as np
-from Din_ControlledSoftLeg import Take_Xiddot_Softleg_PC_t
+from Din_ControlledSoftLeg import Take_Xiddot_Softleg_PC_t, Take_Xiddot_Softleg_PC_t_NEW
 import os
 import csv
 from scipy.io import savemat, loadmat
@@ -40,6 +40,52 @@ if __name__ == "__main__":
     x0=x=np.array([0.1541, 0.0])  #this is
     x0=x=np.array([0.1, 0.])  #this is
     sol = solve_ivp(Take_Xiddot_Softleg_PC_t, t_span, x0, args=(stance_cycle,Kp_gain,Kd_gain,h_landing,dx,l,Ts), t_eval=t_eval, method="RK45")
+    
+    #save the sol, because here mathplotlib does not work
+    
+    #file_name="ControlledLeg_sim.mat"
+    mat_filename = os.path.join(current_dir, file_name)
+    #savemat(mat_filename, sol)
+    savemat(mat_filename, {'y': sol.y, 't': sol.t})
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    #################### ora la nuova:
+    print("NOW THE NEW ONE")
+    base_path = os.path.dirname(__file__)  
+    file_path = os.path.join(base_path, 'utils', 'CicloLimite1.mat')
+    
+    loaded_data = loadmat(file_path)
+    
+    Ts=loaded_data['Ts']
+    l=0.19
+    h_landing= 2*l
+    dx = loaded_data['dx']  # this is the cycle in the entire state space
+    loaded_cycle = loaded_data['cycle']  # this is the cycle in the entire state space
+
+    X0=[loaded_cycle[0,0], loaded_cycle[0,3]]  #I start exactly on the cycle
+    
+    Kd_matrix = np.array([[100.0, 0.0], [0.0, 7.0]])
+    Kp_matrix = np.array([[3.0, 0.0], [0.0, 0.17]])
+    
+    sol = solve_ivp(Take_Xiddot_Softleg_PC_t_NEW, t_span, x0, args=(stance_cycle,Kp_gain,Kd_gain,h_landing,dx,l,Ts), t_eval=t_eval, method="RK45")
     
     #save the sol, because here mathplotlib does not work
     

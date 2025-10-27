@@ -28,8 +28,9 @@ setup(
     entry_points={
         'console_scripts': [
             #'limitcycle_controller = rlg_quad_controller.limitcycle_controller_sim:main'
-            #'limitcycle_controller = rlg_quad_controller.openloop_limitcycle_controller_sim:main'   #questo in simulazione
-            'limitcycle_controller = rlg_quad_controller.openloop_limitcycle_controller:main'
+            'limitcycle_controller = rlg_quad_controller.limitcycle_controller_sim:main',   #questo in simulazione
+            #'limitcycle_controller = rlg_quad_controller.openloop_limitcycle_controller:main'
+            'tf_ball_pseudo_listener = rlg_quad_controller.prova_read_tf:main'
         ],
     },
 )
